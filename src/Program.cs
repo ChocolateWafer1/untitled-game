@@ -142,6 +142,8 @@ public static class Dev
     {
         if (n == "audio") { Snd.Load(false); Program.Screen = Scr.Editor; Program.Editor.Open(new AvatarData(), false); foreach (var q in new[] { "click", "step_grass", "step_stone", "step_snow", "splash", "voicea", "thunder", "bird", "dice" }) { Snd.Play(q, .05f); Steps(10); Console.WriteLine(q + " " + Snd.Has(q)); } Snd.Close(); return; }
         if (n == "flow") { Flow(); return; }
+        if (n == "weightcap") { foreach (var h in new[] { 0f, .5f, 1f }) { var d = new AvatarData { Height = h, Weight = AvatarData.WeightMax, Waist = 1, Hip = 1, Shoulder = 1 }; float before = Rig.Pounds(d); d.CapWeight(); Console.WriteLine($"height {h}: {before:0} lb -> {Rig.Pounds(d):0} lb"); } return; }
+        if (n == "bigcard") { Store.TestSaves = true; if (Directory.Exists(Store.Dir)) Directory.Delete(Store.Dir, true); Saves.Refresh(); var a = AvatarData.Random(new Rng(4)); a.Name = "Big"; a.Height = 1; a.Weight = AvatarData.WeightMax; a.Shoulder = 1; a.Waist = 1; a.Hip = 1; a.Validate(); Saves.Create(a); var b = AvatarData.Random(new Rng(9)); b.Name = "Avg"; Saves.Create(b); Console.WriteLine($"biggest character: {Rig.Pounds(a):0} lb"); Program.StartForTest(); Steps(150); ClickAt(Ui.VW / 2, 180); Steps(90); Save("bigcard"); return; }
         if (n == "savever")
         {
             Store.TestSaves = true; if (Directory.Exists(Store.Dir)) Directory.Delete(Store.Dir, true); Saves.Refresh(); var a = new AvatarData { Name = "Ivy" }; var sl = Saves.Create(a); sl.Data.Day = 3; Saves.Write(sl); Console.WriteLine("written as version " + sl.Data.Ver + " (game " + Saves.GameVer + ")");
@@ -256,6 +258,23 @@ public static class Dev
         if (n == "osk")
         {
             var r = new Rng(5); Program.Screen = Scr.Editor; var d = AvatarData.Random(r); d.Name = "Sky"; Program.Editor.Open(d, true); Ui.FakeMouse = new(5, 5); Steps(30); In.FakePad = true; float nx = (Ui.VW - 336) / 2; ClickAt(M.Clamp((Ui.VW - 336 - 34) / 2, 110, 260), 22); Steps(20); Console.WriteLine("keyboard showing: " + Ui.OskOn); Save("osk"); In.FakePad = false; Steps(3); return;
+        }
+        if (n == "water")
+        {
+            var sea = G.W.Pools.Where(q => q.Kind == Water.Sea).OrderBy(q => q.X0).First(); float sx = (sea.X0 + 60) * 24; At(new Vector2(sx, sea.Surf - 20), .45f); G.P.P = new Vector2(sx, sea.Surf + 150); In.Force.Add(Act.Down); Steps(260); Save("w_sea"); In.Force.Remove(Act.Down);
+            // drifting at the far edge with no input
+            G.P.P = new Vector2(40, sea.Surf + 50); G.P.V = default; Steps(30); float x0 = G.P.P.X; Steps(240); Console.WriteLine($"at the world's edge with no input: moved {G.P.P.X - x0:0.0} px, facing {G.P.Dir}, speed {G.P.V.X:0.0}");
+            var lake = G.W.Pools.Where(q => q.Kind == Water.Lake && q.X1 - q.X0 > 24).OrderByDescending(q => q.X1 - q.X0).First(); float lx = (lake.X0 + lake.X1) / 2 * 24; At(new Vector2(lx, lake.Surf - 60), .45f); G.P.P = new Vector2(lx, lake.Surf + 40); Steps(240); Save("w_lake");
+            return;
+        }
+        if (n == "vine")
+        {
+            // find a climbable column of at least 4 tiles, stand under it and hold up
+            int vx = -1, vy = -1; for (int x = 200; x < World.W - 200 && vx < 0; x++) for (int y = 20; y < World.H - 20; y++) if (G.W.ClimbAt(x, y) != 0 && G.W.ClimbAt(x, y - 4) != 0 && G.W.ClimbAt(x, y + 1) == 0 && (G.W.Solid(x, y + 1) || G.W.Solid(x, y + 2)) && G.W.WallAt(x, y) == T.Air) { vx = x; vy = y - 4; break; }
+            if (vx < 0) { Console.WriteLine("no vine found"); return; }
+            int gy = vy + 4; while (gy < World.H - 2 && !G.W.Solid(vx, gy)) gy++; At(new Vector2(vx * 24 + 12, gy * 24), .45f); Steps(30); G.P.P = new Vector2(vx * 24 + 12, gy * 24); G.P.V = default; Steps(10); Console.WriteLine($"  player {G.P.P.X / 24:0.00},{G.P.P.Y / 24:0.00} ground {G.P.Ground} vine rows: " + string.Join(" ", Enumerable.Range(gy - 6, 7).Select(r => $"{r}:{G.W.ClimbAt(vx, r)}{(G.W.Solid(vx, r) ? "#" : "")}"))); In.Force.Add(Act.Up); int hops = 0; float top = G.P.P.Y, last = G.P.P.Y; bool wasUp = false;
+            for (int f = 0; f < 480; f++) { if (f == 420) last = G.P.P.Y; Steps(1); bool up = G.P.V.Y < -100; if (up && !wasUp) hops++; wasUp = up; top = MathF.Min(top, G.P.P.Y); if (f == 120) Save("vine_mid"); }
+            In.Force.Remove(Act.Up); Console.WriteLine($"vine at {vx},{vy}: climbed {(gy * 24 - top) / 24:0.0} tiles, hops while holding up: {hops}, still climbing: {G.P.Climb}, moved in last second: {MathF.Abs(G.P.P.Y - last):0}"); Save("vine_top"); return;
         }
         if (n == "build")
         {

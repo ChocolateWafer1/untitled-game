@@ -8,7 +8,17 @@ public sealed class SelectScreen
     readonly AvatarAnim[] an = new AvatarAnim[Saves.Max]; readonly Painter[] pt = new Painter[Saves.Max]; readonly Texture2D[] tex = new Texture2D[Saves.Max]; readonly AvatarPainter ap = new(); float openT; Saves.Slot asking; float askT; readonly float[] wave = new float[Saves.Max];
     const float CW = 188, CH = 88, Gap = 6, Top = 52;
     public void Open() { openT = 0; asking = null; Saves.Refresh(); for (int i = 0; i < Saves.Max; i++) { an[i] ??= new AvatarAnim(); an[i].Set(Anim.Idle); if (pt[i] == null) { pt[i] = new Painter(110, 150); tex[i] = pt[i].ToTexture(); } pt[i].Clear(); pt[i].Upload(tex[i]); } for (int i = 0; i < Saves.All.Count; i++) Paint(i); }
-    void Paint(int i) { pt[i].Clear(); ap.Draw(pt[i], Saves.All[i].Data.Avatar, an[i].Pose, 1.02f, 55, 142, outlinePx: 1); pt[i].Upload(tex[i]); }
+    void Paint(int i)
+    {
+        var d = Saves.All[i].Data.Avatar; float sc = 1.02f;
+        for (int tries = 0; tries < 2; tries++)
+        {
+            pt[i].Clear(); ap.Draw(pt[i], d, an[i].Pose, sc, 55, 142, outlinePx: 1); if (tries == 1) break;
+            int half = 0, top = 142; for (int y = 0; y < pt[i].H; y++) for (int x = 0; x < pt[i].W; x++) if (pt[i].Px[y * pt[i].W + x].A > 0) { half = Math.Max(half, Math.Abs(x - 55)); top = Math.Min(top, y); } // the frame shows 29 px either side and 102 above the feet
+            float k = MathF.Min(29f / MathF.Max(1, half), 102f / MathF.Max(1, 142 - top)); if (k >= 1) break; sc *= k;
+        }
+        pt[i].Upload(tex[i]);
+    }
     static string Time(double s) => s < 60 ? "just started" : s < 3600 ? (int)(s / 60) + "m played" : (int)(s / 3600) + "h " + (int)(s / 60 % 60) + "m played";
     public void Update(float dt)
     {

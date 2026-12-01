@@ -6,9 +6,9 @@ public sealed class Player
 {
     public Vector2 P, V; public AvatarData D; public readonly AvatarAnim An = new(); readonly AvatarPainter ap = new(); readonly Painter pt = new(150, 150); public Texture2D Tex; World w; readonly GameScreen g; public void SetWorld(World q) => w = q;
     public bool Ground, Swim, Climb, Crouch; public bool Mining; public Vector2 MineAim; float coyote, buffer, slideT, landT, fallPeak, ledgeT = -1; Vector2 ledgeA, ledgeB; public float StepY; public Anim Emote = Anim.Idle; public float EmoteT; public float Air; public bool Frozen; public float WetT;
-    public const float HW = 8, OX = 75, OY = 128; public float HH => Crouch ? 40 : 62; public int Dir = 1; float footT;
+    public float HW = 8; public const float OX = 75, OY = 128; float regrab; public float HH => Crouch ? 40 : 62; public int Dir = 1; float footT;
     public Player(World w, GameScreen g) { this.w = w; this.g = g; Tex = pt.ToTexture(); An.Event = Ev; }
-    public void SetAvatar(AvatarData d) { D = d; An.IdleStyle = d.Idle; An.Stride = AvatarPainter.StrideOf(d); Redraw(); }
+    public void SetAvatar(AvatarData d) { D = d; var rg = new Rig(d); HW = M.Clamp(MathF.Max(rg.Waist, MathF.Max(rg.Hip, rg.Chest)) * AvatarAnim.PxPerUnit * .62f + 4.5f, 8, 11); An.IdleStyle = d.Idle; An.Stride = AvatarPainter.StrideOf(d); Redraw(); }
     public Vector2 HandPos(int side) => new(P.X + (side < 0 ? ap.HandL.X : ap.HandR.X) * AvatarAnim.PxPerUnit, P.Y + StepY + (side < 0 ? ap.HandL.Y : ap.HandR.Y) * AvatarAnim.PxPerUnit);
     public void Redraw() { pt.Clear(); ap.Draw(pt, D, An.Pose, AvatarAnim.PxPerUnit, OX, OY, outlinePx: Store.Cfg.Contrast ? 2 : 1); pt.Upload(Tex); }
     public string Surface()
@@ -21,7 +21,7 @@ public sealed class Player
         {
             case "step": Snd.Play("step_" + Surface(), An.State == Anim.Run ? .55f : .4f, .92f + M.Hash(Environment.TickCount, 1) * .18f); g.Life.Dust(P, Surface(), An.State == Anim.Run ? 2 : 1, -Dir); if (WetT > 0) g.Life.Drip(P); break;
             case "strike": g.OnStrike(); break;
-            case "climb": Snd.Play("climb", .4f, .9f + M.Hash(Environment.TickCount, 2) * .2f); break;
+            case "climb": Snd.Play("vine", .5f, .9f + M.Hash(Environment.TickCount, 2) * .2f); break;
             case "stroke": Snd.Play("stroke", .4f, .9f + M.Hash(Environment.TickCount, 2) * .2f); if (w.PoolAt(P.X, P.Y - 10) is Pool q) g.R.Ripple(P.X, 1.6f); break;
         }
     }
@@ -37,12 +37,24 @@ public sealed class Player
         if (sub > 4 && !Swim && MathF.Abs(V.X) > 20 && Ground) { footT -= dt * MathF.Abs(V.X); if (footT < 0) { footT = 24; g.Life.Splash(new(P.X, pool.Surf), .22f); g.R.Ripple(P.X, 1.2f); Snd.Play("splash_small", .25f, 1.2f); } WetT = 5; }
         int tx = (int)MathF.Floor(P.X / 24); byte c = 0; int cTile = 0; for (int k = -1; k <= 1 && c == 0; k++) { if (MathF.Abs((tx + k) * 24 + 12 - P.X) > 17) continue; foreach (float oy in new[] { 6f, 30f, 2f }) { c = w.ClimbAt(tx + k, (int)((P.Y - oy) / 24)); if (c != 0) { cTile = tx + k; break; } } }
         byte below = w.ClimbAt(tx, (int)((P.Y + 6) / 24));
-        if (!Climb && c != 0 && !Swim && ((U && V.Y > -60) || (Dn && !Ground))) { Climb = true; V = default; }
+        regrab -= dt; if (!Climb && c != 0 && !Swim && regrab <= 0 && ((U && V.Y > -60) || (Dn && !Ground))) { Climb = true; V = default; }
         if (!Climb && Ground && Dn && below != 0 && !w.Solid(tx, (int)((P.Y + 6) / 24))) { Climb = true; cTile = tx; P.Y += 6; V = default; }
-        if (Climb && c == 0 && below == 0) { Climb = false; if (U) V.Y = -150; }
+        if (Climb && c == 0 && below == 0) { Climb = false; regrab = .3f; }
         if (Climb)
         {
-            An.Phase += 0; P.X = M.Damp(P.X, cTile * 24 + 12, 14, dt); float vy = (Dn ? 1 : 0) - (U ? 1 : 0); V = new(0, vy * 92); if (buffer > 0) { Climb = false; buffer = 0; V = new(mx * 110, -270); Snd.Play("jump", .5f); } else { float ny = P.Y + V.Y * dt; if (Free(P.X, ny, HH)) P.Y = ny; else if (V.Y > 0) { Climb = false; } An.Set(Anim.Climb); An.Vel = V; Ground = false; fallPeak = P.Y; if (U && !w.Solid(tx, (int)((P.Y - 8) / 24)) && w.ClimbAt(cTile, (int)((P.Y - 10) / 24)) == 0) { Climb = false; V = new(mx * 40, -150); } Tick(dt); return; }
+            An.Phase += 0; P.X = M.Damp(P.X, cTile * 24 + 12, 14, dt); float vy = (Dn ? 1 : 0) - (U ? 1 : 0); V = new(0, vy * 92); if (buffer > 0) { Climb = false; buffer = 0; V = new(mx * 110, -270); Snd.Play("jump", .5f); } else { float y0 = P.Y, ny = P.Y + V.Y * dt; if (Free(P.X, ny, HH)) P.Y = ny; else if (V.Y > 0) { Climb = false; } An.Set(Anim.Climb); An.Vel = V; Ground = false; fallPeak = P.Y;
+                if (U && w.ClimbAt(cTile, (int)((P.Y - 54) / 24)) == 0) // nothing left to hold above the hands
+                {
+                    // the top: step onto a ledge beside it if there is one, otherwise just hold on here (no hopping off and grabbing again)
+                    bool stepped = false; int fr = (int)MathF.Floor((P.Y - 1) / 24);
+                    foreach (int sd in mx != 0 ? new[] { (int)mx } : new[] { Dir, -Dir })
+                    {
+                        int lx = cTile + sd; for (int r = fr + 1; r >= fr - 3 && !stepped; r--) if (w.Solid(lx, r) && !w.Solid(lx, r - 1) && !w.Solid(lx, r - 2) && !w.Solid(lx, r - 3)) { ledgeA = P; ledgeB = new(lx * 24 + 12, r * 24); ledgeT = 0; Climb = false; V = default; stepped = true; Snd.Play("vine", .5f, .8f); if (sd != 0) Dir = sd; }
+                        if (stepped) break;
+                    }
+                    if (!stepped) { P.Y = y0; V.Y = 0; An.Vel = default; }
+                }
+                Tick(dt); return; }
         }
         // swimming
         if (Swim)
@@ -85,9 +97,7 @@ public sealed class Player
     void Tick(float dt) { AfterMining(dt); An.Aim = MineAim; An.MineAmt = M.Damp(An.MineAmt, Mining && !Climb && slideT <= 0 && ledgeT < 0 ? 1 : 0, Mining ? 40 : 10, dt); An.Fps = Mining ? 18 : 12; if (An.Update(dt)) Redraw(); }
     void Move(float dt)
     {
-        float nx = P.X + V.X * dt; nx = M.Clamp(nx, 26, World.W * 24 - 26);
-        // soft current pushing back at the edge of the world
-        if (Swim) { float e = 30 * 24; if (P.X < e) V.X += (e - P.X) / e * 260 * dt; if (P.X > World.W * 24 - e) V.X -= (P.X - World.W * 24 + e) / e * 260 * dt; }
+        float nx = P.X + V.X * dt, cl = M.Clamp(nx, 26, World.W * 24 - 26); if (cl != nx) { nx = cl; V.X = 0; } // the edge of the world simply stops you
         if (Free(nx, P.Y, HH)) P.X = nx;
         else if ((Ground || Swim) && Free(nx, P.Y - 24.5f, HH) && Free(P.X, P.Y - 24.5f, HH)) { float oy = P.Y; P.X = nx; P.Y = MathF.Floor((P.Y - 1) / 24) * 24; if (P.Y > oy - .5f) P.Y -= 24; StepY += oy - P.Y; StepY = MathF.Min(StepY, 26); }
         else V.X = 0;

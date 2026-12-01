@@ -49,7 +49,7 @@ public sealed partial class GameScreen
     bool CanPlace(int x, int y)
     {
         if (x < 2 || y < 2 || x >= World.W - 2 || y >= World.H - 4 || W.Solid(x, y) || !CanReach(x, y)) return false; if (!(W.Solid(x - 1, y) || W.Solid(x + 1, y) || W.Solid(x, y - 1) || W.Solid(x, y + 1) || W.WallAt(x, y) != T.Air)) return false;
-        if (x * DTS < P.P.X + Player.HW && (x + 1) * DTS > P.P.X - Player.HW && y * DTS < P.P.Y && (y + 1) * DTS > P.P.Y - P.HH) return false; foreach (var p in W.RootedAt(x, y + 1)) if (p.Kind == 1) return false; return true;
+        if (x * DTS < P.P.X + P.HW && (x + 1) * DTS > P.P.X - P.HW && y * DTS < P.P.Y && (y + 1) * DTS > P.P.Y - P.HH) return false; foreach (var p in W.RootedAt(x, y + 1)) if (p.Kind == 1) return false; return true;
     }
     T HandBlock { get { var d = Store.Data; return d.Hand >= 0 && !d.Slots[d.Hand].Empty ? (T)d.Slots[d.Hand].Id : T.Air; } }
 
@@ -187,7 +187,7 @@ public sealed partial class GameScreen
     readonly List<Prop> falling = new();
     void Uproot(Prop p)
     {
-        if (p.Kind == 1) { p.Fall = 0; p.FallDir = p.X > P.P.X ? 1 : -1; falling.Add(p); Snd.Play("rustle", .8f, .7f); Snd.Play("climb", .7f, .6f); return; }
+        if (p.Kind == 1) { p.Fall = 0; p.FallDir = p.X > P.P.X ? 1 : -1; falling.Add(p); Snd.Play("rustle", .8f, .7f); Snd.Play("break_wood", .5f, .7f); return; }
         Col c = p.Kind == 7 ? 0x8a8490 : World.GrassCol(p.X / 24); Life.Leaves(new(p.X, p.Y - (p.Kind == 7 ? -8 : 8)), p.Kind == 3 ? 12 : 5, c); Snd.Play("rustle", .4f, 1.1f);
     }
     void Falling(float dt)

@@ -252,7 +252,7 @@ public sealed class World
                 int y = pl.Row; if (Wet[y * W + x] != pl.Id && Wet[(y + 1) * W + x] != pl.Id) continue; if (Wet[y * W + x] != pl.Id) y++; int bot = y; while (bot < H - 2 && Wet[bot * W + x] == pl.Id) bot++; if (!Solid(x, bot)) continue; float dep = bot * TS - pl.Surf, gy = bot * TS + 2, gx = x * TS;
                 if (!sea && !cave && dep < 70 && rng.P(.5f) && b is not (Biome.Frost or Biome.Crystal or Biome.Dunes)) Add("reed" + rng.I(3), gx + rng.R(4, 20), gy, rng.P(.5f) ? 1 : 3, rng.P(.5f), 2);
                 if (!sea && !cave && dep > 26 && dep < 210 && rng.P(b == Biome.Marsh ? .3f : .13f) && b is not (Biome.Frost or Biome.Crystal)) Add("lily" + rng.I(3), gx + 12, pl.Surf, 3, rng.P(.5f), 4, false, true);
-                if (rng.P(sea ? .34f : .2f) && dep > 56) Add((sea ? "kelp" : cave || b is Biome.Moonpetal or Biome.Toadstool ? "glowkelp" : "weed") + rng.I(3), gx + 12, gy, 1, rng.P(.5f), 2); if (sea && dep > 60 && rng.P(.24f)) Add("coral" + rng.I(3), gx + 12, gy, 1, rng.P(.5f)); if (rng.P(.05f)) Add("rock" + rng.I(4), gx + 12, gy + 1, 1);
+                float sy0 = bot * TS; if (rng.P(sea ? .34f : .2f) && dep > 56) Add((sea ? "kelp" : cave || b is Biome.Moonpetal or Biome.Toadstool ? "glowkelp" : "weed") + rng.I(3), gx + 12, sy0, 1, rng.P(.5f), 2); if (sea && dep > 60 && rng.P(.24f)) Add("coral" + rng.I(3), gx + 12, sy0, 1, rng.P(.5f)); if (rng.P(.05f)) Add("rock" + rng.I(4), gx + 12, sy0, 1);
             }
         }
         // caves

@@ -128,6 +128,8 @@ static class Synth
         S("break_snow", Make(.4f, t => Lp(t, 3000, 37) * .4f * Env(t, .02f, .12f)));
         S("break_ice", Make(.6f, t => Nz(t, 38) * .4f * Env(t, .0005f, .012f) + Pings(t, [0, .04f, .07f, .11f, .16f], [2200, 2900, 1900, 3400, 2600])));
         S("break_crystal", Make(.8f, t => Nz(t, 39) * .35f * Env(t, .0005f, .012f) + Pings(t, [0, .05f, .09f, .14f, .2f, .27f], [1568, 2093, 2349, 3136, 2637, 3520])));
+        // climbing vines and walls: a leafy rustle and a soft grip, nothing metal
+        S("vine", Make(.16f, t => Lp(t, 2600, 41) * .32f * Env(t, .006f, .045f) * (.6f + .4f * MathF.Sin(t * 310)) + Sn(170 - t * 260, t) * .07f * Env(t, .003f, .03f)), Make(.16f, t => Lp(t, 2900, 42) * .3f * Env(t, .006f, .04f) * (.6f + .4f * MathF.Sin(t * 270)) + Sn(150 - t * 220, t) * .07f * Env(t, .003f, .03f)));
         float[] bases = [210, 290, 130, 420, 180, 250];
         for (int v = 0; v < 6; v++)
         {

@@ -271,7 +271,7 @@ public sealed partial class EditorScreen
         for (int i = 0; i < sl.Length; i++)
         {
             float yy = y + 2 + i * 19; Font.Draw(sl[i].n, x + 2, yy, Ui.Ink); float v = sl[i].g(); if (Ui.Click && Ui.Over(x + 70, yy - 3, w - 100, 14)) Snap();
-            if (Ui.Slider("b" + i, ref v, x + 76, yy, w - 122)) { sl[i].s(v); if (rng.P(.1f)) an.Punch(1); } Readout(i, x + w - 2, yy, Measure(i));
+            if (Ui.Slider("b" + i, ref v, x + 76, yy, w - 122)) { sl[i].s(v); D.CapWeight(); if (rng.P(.1f)) an.Punch(1); } Readout(i, x + w - 2, yy, Measure(i));
         }
         float y2 = y + 158; Font.Draw("Age", x + 2, y2 + 4, Ui.Ink); for (int i = 0; i < 4; i++) if (Ui.Button("age" + i, Catalog.Ages[i], x + 34 + i * 66, y2, 63, 18, "btnP", on: D.Age == i)) { Snap(); D.Age = i; Changed(6); }
         Font.Draw("Skin", x + 2, y2 + 26, Ui.Ink); int[] sk = AvatarData.SkinTones; float cw = w / 14; for (int i = 0; i < 14; i++)
