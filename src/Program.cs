@@ -50,7 +50,7 @@ public static class Program
     /// The world grows on another thread while the iris closes; if it is not done yet, a little sprout keeps you company.
     static void Enter(Saves.Slot s, Vector2 c)
     {
-        var d = s.Data; growing = null; var t = Task.Run(() => new World(d.Seed, d.Gen == World.GenVer ? d.Edits : "", d.Gen == World.GenVer ? d.Gone : null)); IrisClose(c, () => { growing = t; growT = 0; grown = w => { Store.Current = s; Store.Data = d; Game.SetWorld(w); Screen = Scr.World; Game.Title = false; Game.Begin(); IrisOpen(Game.ToScreen(Game.P.P + new Vector2(0, -36)), 1.35f); }; });
+        var d = s.Data; growing = null; var t = Task.Run(() => new World(d.Seed, d.Gen == World.GenVer ? d.Edits : "", d.Gen == World.GenVer ? d.Gone : null, d.Gen == World.GenVer ? d.Water : "")); IrisClose(c, () => { growing = t; growT = 0; grown = w => { Store.Current = s; Store.Data = d; Game.SetWorld(w); Screen = Scr.World; Game.Title = false; Game.Begin(); IrisOpen(Game.ToScreen(Game.P.P + new Vector2(0, -36)), 1.35f); }; });
     }
     public static void PlaySave(Saves.Slot s, Vector2 c) { if (!Busy) Enter(s, c); }
     public static void ToTitle() => IrisClose(new(Ui.VW / 2, Ui.VH / 2), () => { Store.SaveGame(); Store.Current = null; Game.Leave(); Screen = Scr.Title; Game.OpenTitle(); IrisOpen(new(Ui.VW * .5f, 110)); });
@@ -265,6 +265,33 @@ public static class Dev
             // drifting at the far edge with no input
             G.P.P = new Vector2(40, sea.Surf + 50); G.P.V = default; Steps(30); float x0 = G.P.P.X; Steps(240); Console.WriteLine($"at the world's edge with no input: moved {G.P.P.X - x0:0.0} px, facing {G.P.Dir}, speed {G.P.V.X:0.0}");
             var lake = G.W.Pools.Where(q => q.Kind == Water.Lake && q.X1 - q.X0 > 24).OrderByDescending(q => q.X1 - q.X0).First(); float lx = (lake.X0 + lake.X1) / 2 * 24; At(new Vector2(lx, lake.Surf - 60), .45f); G.P.P = new Vector2(lx, lake.Surf + 40); Steps(240); Save("w_lake");
+            return;
+        }
+        if (n == "watersim")
+        {
+            float Total(int x0, int y0, int x1, int y1) { float t = 0; for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) t += G.W.Mass[y * World.W + x]; return t; }
+            // a lake at rest stays at rest
+            var lake = G.W.Pools.Where(q => q.Kind == Water.Lake && q.X1 - q.X0 > 12 && q.X1 - q.X0 < 60).OrderByDescending(q => q.X1 - q.X0).First(); int lx = (lake.X0 + lake.X1) / 2;
+            At(new Vector2(lx * 24 + 12, lake.Surf - 80), .45f); G.P.P = new Vector2(lake.X0 * 24 - 60, lake.Surf - 30); float s0 = G.W.SurfaceAt(lx * 24 + 12, lake.Surf + 10), m0 = Total(lake.X0 - 2, lake.Row - 2, lake.X1 + 2, lake.Bottom + 1);
+            Steps(600); float s1 = G.W.SurfaceAt(lx * 24 + 12, lake.Surf + 10), m1 = Total(lake.X0 - 2, lake.Row - 2, lake.X1 + 2, lake.Bottom + 1); Console.WriteLine($"lake at rest for 10 s: surface {s0:0.0} -> {s1:0.0} px, water {m0:0.0} -> {m1:0.0}"); Save("ws_rest");
+            // open the lake's side: dig a trench from its edge outward and down
+            int ex = lake.X1 + 1, ry = lake.Row + 1; for (int k = 0; k < 10; k++) for (int d = 0; d < 6; d++) G.W.Set(ex + k, ry + d, T.Air); G.P.P = new Vector2((ex + 4) * 24, (ry - 3) * 24);
+            float before = Total(lake.X0, lake.Row - 1, lake.X1, lake.Bottom + 1); Steps(90); Save("ws_pour"); Steps(500); float after = Total(lake.X0, lake.Row - 1, lake.X1, lake.Bottom + 1), out1 = Total(ex, ry, ex + 9, ry + 5);
+            Console.WriteLine($"trench beside the lake: lake water {before:0.0} -> {after:0.0}, water now in the trench {out1:0.0}, lake surface now {G.W.SurfaceBelow(lx * 24 + 12, lake.Surf - 30, 8):0.0} (was {s1:0.0})"); Save("ws_after");
+            // a clear look at water pouring: a channel from the lake's far bank into an empty pit below
+            { int bx = lake.X0 - 1, top = lake.Row + 1; for (int k = 0; k < 5; k++) G.W.Set(bx - k, top + k / 2, T.Air); int px0 = bx - 12, py0 = top + 3; for (int x = px0; x <= bx - 4; x++) for (int y = py0; y < py0 + 6; y++) G.W.Set(x, y, T.Air); for (int x = bx - 6; x <= bx - 3; x++) G.W.Set(x, top + 2, T.Air);
+              G.Travel(new Vector2((bx - 4) * 24, (top - 1) * 24)); G.P.P = new Vector2((bx - 7) * 24, (top - 1) * 24); for (int f = 0; f < 10; f++) { Steps(20); Save($"pour_{f}"); } }
+            // an open trench from the beach, level with the sea, ending in a pit: film it filling
+            { var sp = G.W.Pools.First(q => q.Kind == Water.Sea && q.X0 < 100); int x0 = sp.X1 + 1, row = sp.Row; while (x0 < sp.X1 + 30 && !G.W.Solid(x0, row + 1)) x0++;
+              for (int x = sp.X1 - 1; x <= x0 + 12; x++) for (int y = row - 3; y <= row + 1; y++) G.W.Set(x, y, T.Air); for (int x = x0 + 8; x <= x0 + 12; x++) for (int y = row + 2; y <= row + 5; y++) G.W.Set(x, y, T.Air);
+              G.P.P = new Vector2((x0 + 15) * 24, (row - 2) * 24); while (!G.W.Solid((int)(G.P.P.X / 24), (int)(G.P.P.Y / 24))) G.P.P += new Vector2(0, 24); G.P.P = new Vector2(G.P.P.X, MathF.Floor(G.P.P.Y / 24) * 24); G.Travel(new Vector2((x0 + 7) * 24, row * 24));
+              for (int f = 0; f < 9; f++) { Save($"tr_{f}"); Steps(25); } }
+            // the sea refills itself
+            var sea = G.W.Pools.First(q => q.Kind == Water.Sea && q.X0 < 100); int sx = sea.X1 - 6; int floor = sea.Row; while (floor < World.H - 3 && !G.W.Solid(sx, floor)) floor++;
+            for (int d = 0; d < 8; d++) G.W.Set(sx, floor + d, T.Air); for (int k = 1; k < 8; k++) G.W.Set(sx + k, floor + 7, T.Air); G.P.P = new Vector2(sx * 24, (floor - 2) * 24); float seaS0 = G.W.SurfaceAt(sx * 24 - 100, sea.Surf + 10);
+            Steps(500); Console.WriteLine($"hole in the sea floor: water in the hole {Total(sx, floor, sx + 7, floor + 7):0.0}, sea surface {seaS0:0.0} -> {G.W.SurfaceAt(sx * 24 - 100, sea.Surf + 10):0.0}");
+            // saved and loaded
+            var save = G.W.SaveWater(); var w2 = new World(G.W.Seed, G.W.SaveEdits(), null, save); float t2 = 0; for (int y = ry; y <= ry + 5; y++) for (int x = ex; x <= ex + 9; x++) t2 += w2.Mass[y * World.W + x]; Console.WriteLine($"saved water {save.Length / 1024.0:0.0} KB; the trench holds {Total(ex, ry, ex + 9, ry + 5):0.0} now and {t2:0.0} after loading");
             return;
         }
         if (n == "vine")

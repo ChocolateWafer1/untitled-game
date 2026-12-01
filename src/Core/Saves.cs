@@ -14,6 +14,7 @@ public sealed class SaveData
     public int Seed { get; set; } = 1;
     public int Gen { get; set; } = World.GenVer;
     public string Edits { get; set; } = "";
+    public string Water { get; set; } = ""; // water that has moved since the world grew
     public List<int> Gone { get; set; } = new();
     public List<DropData> Drops { get; set; } = new();
     public ItemStack[] Slots { get; set; } = new ItemStack[Bag.Size];

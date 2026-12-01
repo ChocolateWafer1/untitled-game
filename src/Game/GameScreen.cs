@@ -12,7 +12,7 @@ public sealed partial class GameScreen
     public void SetWorld(World w)
     {
         ClearDig(); World.Cur = w; W = w; R.SetWorld(w); tiles?.Unload(); tiles = new Tiles(w); P.SetWorld(w); Life = new Life(w, this); byX = w.Props.OrderBy(p => p.X).ToArray(); lampX = w.Lamps.OrderBy(l => l.X).ToArray(); mapReady = false; warm = 0;
-        w.TileChanged = (x, y) => tiles.Refresh(x, y); w.LightChanged = (x0, y0, x1, y1) => R.UpdateTiles(x0, y0, x1, y1); w.Uprooted = Uproot; w.VineGone = (x, y) => { Life.Leaves(new(x * 24 + 12, y * 24 + 12), 3, 0x7aa854); };
+        w.TileChanged = (x, y) => tiles.Refresh(x, y); w.LightChanged = (x0, y0, x1, y1) => R.UpdateTiles(x0, y0, x1, y1); w.WaterChanged = (x0, y0, x1, y1) => R.UpdateWater(x0, y0, x1, y1); w.Uprooted = Uproot; w.VineGone = (x, y) => { Life.Leaves(new(x * 24 + 12, y * 24 + 12), 3, 0x7aa854); };
     }
     /// Enter the world as the character that owns the current save.
     public void Begin()
@@ -24,7 +24,7 @@ public sealed partial class GameScreen
     /// Copy what has happened in the world into the save.
     public void Flush()
     {
-        if (!playing) return; var d = Store.Data; d.Edits = W.SaveEdits(); d.Gone = W.GoneProps.ToList(); d.Gen = World.GenVer; d.X = P.P.X; d.Y = P.P.Y; d.Drops = loot.Take(400).Select(l => new DropData { Id = l.Id, N = l.N, X = l.P.X, Y = l.P.Y }).ToList(); if (!held.Empty) d.Drops.Add(new DropData { Id = held.Id, N = held.N, X = P.P.X, Y = P.P.Y - 20 });
+        if (!playing) return; var d = Store.Data; d.Edits = W.SaveEdits(); d.Water = W.SaveWater(); d.Gone = W.GoneProps.ToList(); d.Gen = World.GenVer; d.X = P.P.X; d.Y = P.P.Y; d.Drops = loot.Take(400).Select(l => new DropData { Id = l.Id, N = l.N, X = l.P.X, Y = l.P.Y }).ToList(); if (!held.Empty) d.Drops.Add(new DropData { Id = held.Id, N = held.N, X = P.P.X, Y = P.P.Y - 20 });
     }
     public void Leave() { playing = false; ClearDig(); }
     public void Shake(float v) => shake = MathF.Max(shake, v * Store.Cfg.Shake * (Store.Cfg.ReduceMotion ? .2f : 1));
@@ -38,7 +38,7 @@ public sealed partial class GameScreen
         float vw = Ui.VW, vh = Ui.VH; if (Title || panel is not (Panel.Menu or Panel.Settings)) time += dt; bool paused = panel is Panel.Menu or Panel.Settings, wasOpen = panel != Panel.None; if (Title) { UpdateTitle(dt); return; }
         Panels(dt); if (paused) { P.Mining = false; Ambience(); return; }
         if (Raylib.IsKeyPressed(KeyboardKey.F1)) { admin = !admin; Snd.Play(admin ? "open" : "close"); }
-        bool control = panel == Panel.None && !emoteOpen && !wasOpen && !Program.Busy; Ui.InGame = panel == Panel.None && !Program.Busy; AdminTick(dt); Local(P.P.X / 24, dt); Env.Update(dt); BarUpdate(dt, control); Digging(dt, control); P.Update(dt, control); Falling(dt); W.Tick(dt, P.P.X);
+        bool control = panel == Panel.None && !emoteOpen && !wasOpen && !Program.Busy; Ui.InGame = panel == Panel.None && !Program.Busy; AdminTick(dt); Local(P.P.X / 24, dt); Env.Update(dt); BarUpdate(dt, control); Digging(dt, control); P.Update(dt, control); Falling(dt); W.Tick(dt, P.P.X, P.P.Y);
         if (control) { if (In.Press(Act.Bag)) Open(Panel.Bag); if (In.Press(Act.Map)) Open(Panel.Map); if (In.Press(Act.Menu)) Open(Panel.Menu); }
         Camera(dt, vw, vh); Life.Update(dt, P, CamX, CamY, (int)vw, (int)vh); Emit(dt); Warm();
         // areas
@@ -110,7 +110,7 @@ public sealed partial class GameScreen
     {
         var s = Sprites.Get(p.S); float bx = MathF.Round(p.X - cx), by = MathF.Round(p.Y - cy); if (by < -60 || by > Ui.VH + 260) return; float wind = Env.Wind; float q = MathF.Floor(Env.SwayT * 12) / 12;
         if (p.Fall >= 0) { float f = MathF.Pow(M.Clamp(p.Fall / 1.15f), 2.4f); Ui.PushScale(bx, by - 2, 1, 1, p.FallDir * (f * 86 + M.Sin(p.Fall * 30) * (1 - f) * 1.2f)); foreach (var part in s.Parts) Ui.Tex(part.T, bx + (p.Flip ? -part.OX - part.T.Width : part.OX), by + part.OY, 1, Color.White, p.Flip); Ui.PopScale(); return; }
-        if (p.Kind == 4) { var pl = W.PoolAt(p.X, p.Y + 6); if (pl == null) return; by += MathF.Round(M.Sin(p.X * .045f + Env.T * 1.5f) * .8f + M.Sin(time * 1.1f + p.Phase) * .8f); }
+        if (p.Kind == 4) { float ls = W.SurfaceBelow(p.X, p.Y - 30, 8); if (float.IsNaN(ls)) return; by += MathF.Round(ls - p.Y) + MathF.Round(M.Sin(p.X * .045f + Env.T * 1.5f) * .8f + M.Sin(time * 1.1f + p.Phase) * .8f); }
         if (p.Kind is 1 or 3 && p.Layer < 3) Shadow(bx, by - 1, p.Kind == 1 ? 16 : 12);
         float push = 0; if (p.Kind is 2 or 3 && !Title) { float d = p.X - P.P.X; if (MathF.Abs(d) < 22 && MathF.Abs(p.Y - P.P.Y) < 40) { push = MathF.Sign(d) * (1 - MathF.Abs(d) / 22) * 5 + P.V.X * .02f; if (p.Kind == 3 && MathF.Abs(P.V.X) > 30 && rng.P(Ui.DT * 5)) { Snd.Play("rustle", .25f, .9f + rng.F() * .3f); Life.Leaves(new(p.X, p.Y - 12), 1, World.GrassCol(p.X / 24)); } } p.Bend = M.Damp(p.Bend, push, 9, Ui.DT); push = p.Bend; }
         foreach (var part in s.Parts)

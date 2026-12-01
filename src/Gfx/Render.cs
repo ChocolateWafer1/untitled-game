@@ -69,22 +69,53 @@ void main(){ vec2 wp=cam+vec2(fragTexCoord.x,1.-fragTexCoord.y)*size; float sky=
  float sp=wet*w.a*e1*.14; c+=vec3(.7,.8,.95)*sp*ls; c=mix(b,c,w.a);
  if(mist>.01){ float y=1.-uv.y; float n=fbm(vec2((uv.x*size.x+camx)*.006+t*.03,y*3.2-t*.015)); float m=mist*smoothstep(.15,.95,y+n*.4-.12)*(.35+.65*n); c=mix(c,fogc,m*.58);}
  o=vec4(mix(c,fogc,fogA*w.a),1.); }";
-    const string WaterFs = Head + Noise + @"uniform sampler2D light,tiles,world; uniform vec2 size,cam; uniform float surf,t,rain; uniform vec3 shallow,deep,sun,hor; uniform int kind; uniform float pid; uniform vec4 rip[8];
-void main(){ vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y); vec2 wp=floor(p+cam); float amp=kind==3?2.6:1.2; float wave=sin(wp.x*.045+t*1.5)*amp*.5+sin(wp.x*.11-t*2.1)*amp*.3+sin(wp.x*.021+t*.7)*amp*.4; for(int i=0;i<8;i++){ float d=abs(wp.x-rip[i].x); float a=rip[i].z; if(a>0.) wave+=sin(d*.35-rip[i].y*9.)*a*exp(-d*.03)*exp(-rip[i].y*1.4)*smoothstep(rip[i].y*70.+8.,rip[i].y*70.-30.,d);}
- float s=floor(surf+wave+.5); float dep=wp.y-s; vec4 tl=texture(tiles,(floor(wp/24.)+.5)/vec2(2400.,256.)); if(dep<0.||tl.g>.5||abs(tl.b*255.-pid)>.5) discard; vec2 uv=gl_FragCoord.xy/size; float wob=sin(wp.y*.22+t*2.2)*1.1+sin(wp.y*.09-t*1.3+wp.x*.02)*1.5; vec3 l=texture(light,uv).rgb*2.;
- vec3 refr=texture(texture0,uv+vec2(wob*smoothstep(0.,40.,dep),0.)/size).rgb; float ab=1.-exp(-dep*(kind==2?.016:.024)); vec3 wc=mix(shallow,deep,smoothstep(0.,190.,dep)); vec3 c=mix(refr*mix(vec3(1.),shallow*1.35+.22,.75),wc*(l*.75+.14),mix(clamp(.40+ab*.58,0.,.97),clamp(.16+(1.-exp(-dep*.0075))*.62,0.,.80),step(.5,texture(world,uv+vec2(wob*smoothstep(0.,40.,dep),0.)/size).a)));
- float ry=s-dep*.82-1.; vec2 ruv=vec2(uv.x+(wob*1.6+ (vn(vec2(wp.x*.06,dep*.35-t*1.6))-.5)*7.)/size.x, 1.-(ry-cam.y)/size.y); float ra=.62*exp(-dep*.020)*step(0.,ruv.y)*step(ruv.y,1.); vec3 refl=texture(texture0,clamp(ruv,0.001,.999)).rgb; c=mix(c,refl*.92+wc*.08,ra);
- float gl=step(.80,vn(vec2(wp.x*.05+t*.25,dep*.5-t*.5)))*exp(-dep*.03); c+=(sun*.55+hor*.12)*gl*.38; float ca=sin(wp.x*.10+sin(wp.y*.08+t)*2.+t*.8)*sin(wp.y*.13-t*.6+sin(wp.x*.05)*2.); c+=shallow*.10*smoothstep(.55,1.,ca)*smoothstep(0.,60.,dep)*exp(-dep*.008)*clamp(l.g,0.,1.5);
- if(dep<1.) c=mix(c,vec3(.97,.98,.96)*(l*.55+.3),.82); else if(dep<2.) c=mix(c,vec3(.8,.92,.95)*(l*.5+.2),.42); else if(dep<4.&&h21(vec2(floor(wp.x/5.),floor(t*2.)))>.72) c+=.12; if(rain>.1){ vec2 g=vec2(floor(wp.x/9.),floor(t*7.+h21(vec2(floor(wp.x/9.),1.))*5.)); if(h21(g)>.8&&dep<3.) c+=.22*rain; }
- o=vec4(c,1.); }";
+    const string WaterFs = Head + Noise + @"uniform sampler2D light,tiles,world,wtex,wav,pal; uniform vec2 size,cam; uniform float t,rain;
+vec4 cellAt(vec2 c){ return texture(wtex,(c+.5)/vec2(2400.,256.)); }
+void main(){ vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y); vec2 wp=floor(p+cam); vec2 tc=floor(wp/24.);
+ vec4 cl=cellAt(tc); vec2 c=tc; if(cl.r<.004){ vec4 b=cellAt(tc+vec2(0.,1.)); if(b.r<.004) discard; cl=b; c=tc+vec2(0.,1.); }
+ vec2 top=c; for(int k=0;k<14;k++){ if(cellAt(top-vec2(0.,1.)).r<.004) break; top.y-=1.; } float ft=cellAt(top).r; float pid=floor(cl.g*255.+.5);
+ vec4 sh=texture(pal,vec2((pid+.5)/256.,.25)); vec3 shallow=sh.rgb, deep=texture(pal,vec2((pid+.5)/256.,.75)).rgb; int kind=int(sh.a*255.+.5);
+ float amp=kind==3?2.6:1.2; float wave=(sin(wp.x*.045+t*1.5)*.5+sin(wp.x*.11-t*2.1)*.3+sin(wp.x*.021+t*.7)*.4)*amp*min(1.,ft*1.5);
+ wave+=(texture(wav,vec2(wp.x/57600.,.5)).r-.5)*16.;
+ float s=floor(top.y*24.+(1.-min(ft,1.))*24.+wave+.5); float dep=wp.y-s; vec4 tl=texture(tiles,(tc+.5)/vec2(2400.,256.)); if(dep<0.||tl.g>.5) discard; vec2 uv=gl_FragCoord.xy/size; float wob=sin(wp.y*.22+t*2.2)*1.1+sin(wp.y*.09-t*1.3+wp.x*.02)*1.5; vec3 l=texture(light,uv).rgb*2.;
+ vec3 refr=texture(texture0,uv+vec2(wob*smoothstep(0.,40.,dep),0.)/size).rgb; float ab=1.-exp(-dep*(kind==2?.016:.024)); vec3 wc=mix(shallow,deep,smoothstep(0.,190.,dep)); vec3 c2=mix(refr*mix(vec3(1.),shallow*1.35+.22,.75),wc*(l*.75+.14),mix(clamp(.40+ab*.58,0.,.97),clamp(.16+(1.-exp(-dep*.0075))*.62,0.,.80),step(.5,texture(world,uv+vec2(wob*smoothstep(0.,40.,dep),0.)/size).a)));
+ float ry=s-dep*.82-1.; vec2 ruv=vec2(uv.x+(wob*1.6+ (vn(vec2(wp.x*.06,dep*.35-t*1.6))-.5)*7.)/size.x, 1.-(ry-cam.y)/size.y); float ra=.62*exp(-dep*.020)*step(0.,ruv.y)*step(ruv.y,1.); vec3 refl=texture(texture0,clamp(ruv,0.001,.999)).rgb; c2=mix(c2,refl*.92+wc*.08,ra);
+ float gl=step(.80,vn(vec2(wp.x*.05+t*.25,dep*.5-t*.5)))*exp(-dep*.03); c2+=(vec3(1.,.95,.85)*.55)*gl*.30; float ca=sin(wp.x*.10+sin(wp.y*.08+t)*2.+t*.8)*sin(wp.y*.13-t*.6+sin(wp.x*.05)*2.); c2+=shallow*.10*smoothstep(.55,1.,ca)*smoothstep(0.,60.,dep)*exp(-dep*.008)*clamp(l.g,0.,1.5);
+ if(dep<1.) c2=mix(c2,vec3(.97,.98,.96)*(l*.55+.3),.82); else if(dep<2.) c2=mix(c2,vec3(.8,.92,.95)*(l*.5+.2),.42); else if(dep<4.&&h21(vec2(floor(wp.x/5.),floor(t*2.)))>.72) c2+=.12; if(rain>.1){ vec2 g=vec2(floor(wp.x/9.),floor(t*7.+h21(vec2(floor(wp.x/9.),1.))*5.)); if(h21(g)>.8&&dep<3.) c2+=.22*rain; }
+ o=vec4(c2,1.); }";
     const string FallFs = Head + Noise + @"uniform sampler2D light; uniform vec2 size,cam; uniform float t; uniform vec4 rect; void main(){ vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y); vec2 wp=floor(p+cam); vec2 q=(wp-rect.xy)/rect.zw; vec2 uv=gl_FragCoord.xy/size; vec3 l=texture(light,uv).rgb*2.; float ed=vn(vec2(wp.y*.05-t*7.,1.))*.10; float down=wp.y-rect.y; float lip=clamp(sqrt(max(0.,down)/34.),0.,1.); float back=smoothstep(2.,12.,down)*9./rect.z; if(q.x<back+ed*.25||q.x>max(.2,lip)-ed*lip) discard; float cx=floor(wp.x/2.); float st=vn(vec2(cx*.55,wp.y*.030-t*(3.4+h21(vec2(cx,2.))*1.2))); float st2=vn(vec2(cx*1.3+9.,wp.y*.07-t*6.)); vec3 c=mix(vec3(.45,.72,.84),vec3(.93,.98,1.),smoothstep(.38,.75,st)*.75+st2*.28); c=mix(c,c*.72,smoothstep(.36,.30,st)*.6); float e=max(.2,lip)-ed*lip-q.x; e*=rect.z; if(e<1.5) c=mix(c,vec3(.25,.42,.55),.75); c=mix(c,vec3(.97,.99,1.),smoothstep(16.,0.,down)*.55); float foam=smoothstep(.90,1.,q.y+vn(vec2(wp.x*.2,t*5.))*.07); c=mix(c,vec3(1.),foam); o=vec4(c*(l*.72+.22),.93); }";
     const string BrightFs = Head + "uniform sampler2D world; uniform float th; void main(){ vec3 c=texture(texture0,fragTexCoord).rgb; float l=max(c.r,max(c.g,c.b)); o=vec4(c*smoothstep(th,th+.35,l),1.); }";
     const string BlurFs = Head + "uniform vec2 dir; void main(){ vec3 c=texture(texture0,fragTexCoord).rgb*.227; c+=texture(texture0,fragTexCoord+dir*1.385).rgb*.316; c+=texture(texture0,fragTexCoord-dir*1.385).rgb*.316; c+=texture(texture0,fragTexCoord+dir*3.231).rgb*.0702; c+=texture(texture0,fragTexCoord-dir*3.231).rgb*.0702; o=vec4(c,1.); }";
     const string RayFs = Head + @"uniform sampler2D world; uniform vec2 sunp; uniform vec3 col; uniform float asp; void main(){ vec2 uv=fragTexCoord; vec2 d=(sunp-uv)*.92/30.; float a=0.,w=1.; vec2 p=uv; float jit=fract(sin(dot(uv,vec2(12.98,78.23)))*43758.5); p+=d*jit; for(int i=0;i<30;i++){ if(p.x>0.&&p.x<1.&&p.y>0.&&p.y<1.){ float m=1.-texture(world,p).a; vec3 b=texture(texture0,p).rgb; float r=length((p-sunp)*vec2(asp,1.)); a+=m*dot(b,vec3(.33))*exp(-r*2.1)*w; } w*=.965; p+=d; } float rr=length((uv-sunp)*vec2(asp,1.)); o=vec4(col*a*.056*smoothstep(1.7,.1,rr),1.); }";
     const string FinalFs = Head + @"uniform sampler2D bloom,rays; uniform float ba,sat,vig,warm,fade; uniform vec2 size; void main(){ vec2 uv=fragTexCoord; vec3 c=texture(texture0,uv).rgb; c+=texture(rays,uv).rgb; vec3 b=texture(bloom,uv).rgb; c+=b*ba; c=c/(1.+max(vec3(0.),c-.70)*.62); float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,sat); c=mix(c,c*vec3(1.05,1.0,.93)+vec3(.012,.004,0.),warm); c=c+(c-c*c)*(c-.5)*.28; vec2 q=uv-.5; c*=1.-dot(q,q)*vig; o=vec4(c*fade,1.); }";
     Shader sky, skyFx, light, comp, water, fall, bright, blur, ray, fin; public readonly Shader Hill; readonly Dictionary<(uint, string), int> loc = new(); Texture2D tiles; public int W, H = 362; RenderTexture2D skyRt; int skyBand, skyFull = 8; float skyCam = -9999, skyClock; RenderTexture2D bg, world, lt, cA, cB, ray1, half, b1, b2; public RenderTexture2D Out; public float FadeIn = 1;
-    public readonly List<(float x, float y, float r, float i, Col c)> Lights = new(); public readonly Vector4[] Ripples = new Vector4[8]; int ripI;
-    public void Ripple(float x, float a) { Ripples[ripI] = new(x, 0, a, 0); ripI = (ripI + 1) % 8; }
+    public readonly List<(float x, float y, float r, float i, Col c)> Lights = new(); Texture2D wtex, wavTex, palTex; readonly float[] wh = new float[World.W], wv = new float[World.W]; readonly int[] srow = new int[World.W]; readonly Color[] wavPx = new Color[World.W]; readonly Rng wrng = new(77);
+    /// Something disturbed the water at x: a ring of waves spreads from that column.
+    public void Ripple(float x, float a) { int c = (int)(x / 24); if (c < 1 || c >= World.W - 1) return; wv[c] -= a * 9; wv[c - 1] -= a * 4; wv[c + 1] -= a * 4; }
+    static Color WCell(World w, int i) => new((byte)Math.Clamp((int)(w.Mass[i] * 255), 0, 255), w.Mass[i] > 0 ? w.Wet[i] : (byte)0, (byte)0, (byte)255);
+    public unsafe void UpdateWater(int x0, int y0, int x1, int y1)
+    {
+        x0 = Math.Max(0, x0 - 1); y0 = Math.Max(0, y0 - 1); x1 = Math.Min(World.W - 1, x1 + 1); y1 = Math.Min(World.H - 1, y1 + 1); int ww = x1 - x0 + 1, hh = y1 - y0 + 1; if (ww <= 0 || hh <= 0 || wtex.Id == 0) return;
+        var px = new Color[ww * hh]; for (int y = 0; y < hh; y++) for (int x = 0; x < ww; x++) px[y * ww + x] = WCell(wd0, (y0 + y) * World.W + x0 + x); fixed (Color* c = px) Raylib.UpdateTextureRec(wtex, new Rectangle(x0, y0, ww, hh), c);
+    }
+    /// The living surface: each column's height springs back and pulls on its neighbours, so waves travel and bounce off shores.
+    void Waves(World w, float dt, int cx, int cy, float rain)
+    {
+        int c0 = Math.Max(1, cx / 24 - 4), c1 = Math.Min(World.W - 2, (cx + W) / 24 + 4), r0 = Math.Max(1, cy / 24 - 2), r1 = Math.Min(World.H - 2, (cy + H) / 24 + 2);
+        for (int x = c0; x <= c1; x++) { srow[x] = -1; for (int y = r0; y <= r1; y++) { int i = y * World.W + x; if (w.Mass[i] > .004f && w.Tile[i] == T.Air && w.Mass[i - World.W] < .004f) { srow[x] = y; break; } } }
+        foreach (var (ix, f) in w.Impacts) if (ix > 0 && ix < World.W - 1) wv[ix] += MathF.Min(f, .5f) * 40;
+        if (rain > .1f) for (int k = 0; k < 3; k++) { int x = wrng.I(c0, c1 + 1); if (srow[x] >= 0 && wrng.P(rain * .6f)) wv[x] += wrng.R(-1, 1) * 6 * rain; }
+        float sub = MathF.Min(dt, .05f) / 3;
+        for (int it = 0; it < 3; it++)
+            for (int x = c0; x <= c1; x++)
+            {
+                if (srow[x] < 0) { wh[x] = 0; wv[x] = 0; continue; }
+                float hl = srow[x - 1] == srow[x] ? wh[x - 1] : wh[x], hr = srow[x + 1] == srow[x] ? wh[x + 1] : wh[x];
+                wv[x] += ((hl + hr - 2 * wh[x]) * 1400 - wh[x] * 30) * sub; wv[x] *= MathF.Exp(-1.6f * sub); wh[x] = M.Clamp(wh[x] + wv[x] * sub, -7, 7);
+            }
+        for (int x = c0; x <= c1; x++) wavPx[x] = new Color((byte)Math.Clamp((int)((wh[x] / 16 + .5f) * 255), 0, 255), (byte)0, (byte)0, (byte)255);
+        unsafe { fixed (Color* c = wavPx) Raylib.UpdateTexture(wavTex, c); }
+    }
     public Render(World w)
     {
         Shader L(string fs) { var s = Raylib.LoadShaderFromMemory(null, fs); if (!Raylib.IsShaderValid(s) || s.Id == Rlgl.GetShaderIdDefault()) Console.WriteLine("shader failed: " + fs[200..260]); return s; }
@@ -98,6 +129,15 @@ void main(){ vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y); vec2 wp=floor(p+
         wd0 = w; if (tiles.Id != 0) Raylib.UnloadTexture(tiles); var px = new Color[World.W * World.H]; for (int i = 0; i < px.Length; i++) px[i] = Cell(w, i);
         fixed (Color* c = px) { var img = new Image { Data = c, Width = World.W, Height = World.H, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 }; tiles = Raylib.LoadTextureFromImage(img); }
         Raylib.SetTextureFilter(tiles, TextureFilter.Bilinear); Raylib.SetTextureWrap(tiles, TextureWrap.Clamp);
+        if (wtex.Id != 0) Raylib.UnloadTexture(wtex); var wp = new Color[World.W * World.H]; for (int i = 0; i < wp.Length; i++) wp[i] = WCell(w, i);
+        fixed (Color* c = wp) { var img = new Image { Data = c, Width = World.W, Height = World.H, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 }; wtex = Raylib.LoadTextureFromImage(img); }
+        Raylib.SetTextureFilter(wtex, TextureFilter.Point); Raylib.SetTextureWrap(wtex, TextureWrap.Clamp);
+        if (wavTex.Id != 0) Raylib.UnloadTexture(wavTex); Array.Clear(wh); Array.Clear(wv); for (int i = 0; i < wavPx.Length; i++) wavPx[i] = new Color((byte)128, (byte)0, (byte)0, (byte)255);
+        fixed (Color* c = wavPx) { var img = new Image { Data = c, Width = World.W, Height = 1, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 }; wavTex = Raylib.LoadTextureFromImage(img); }
+        Raylib.SetTextureFilter(wavTex, TextureFilter.Bilinear); Raylib.SetTextureWrap(wavTex, TextureWrap.Clamp);
+        if (palTex.Id != 0) Raylib.UnloadTexture(palTex); var pal = new Color[256 * 2]; for (int i = 0; i < w.Pools.Count && i < 255; i++) { var q = w.Pools[i]; pal[i + 1] = q.Shallow.Rl(); pal[i + 1].A = (byte)(int)q.Kind; pal[256 + i + 1] = q.Deep.Rl(); }
+        fixed (Color* c = pal) { var img = new Image { Data = c, Width = 256, Height = 2, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 }; palTex = Raylib.LoadTextureFromImage(img); }
+        Raylib.SetTextureFilter(palTex, TextureFilter.Point);
     }
     public unsafe void UpdateTiles(int x0, int y0, int x1, int y1)
     {
@@ -122,7 +162,7 @@ void main(){ vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y); vec2 wp=floor(p+
 
     public void Frame(Env e, World wd, float camX, float camY, Action drawBg, Action drawWorld, Action<Vector2> drawShade, Action drawGlow, Action drawOver, float depthUnder)
     {
-        int cx = (int)MathF.Floor(camX), cy = (int)MathF.Floor(camY); var size = new Vector2(W, H); var cam = new Vector2(cx, cy); float t = e.T; for (int i = 0; i < 8; i++) Ripples[i].Y += Raylib.GetFrameTime() + .0001f;
+        int cx = (int)MathF.Floor(camX), cy = (int)MathF.Floor(camY); var size = new Vector2(W, H); var cam = new Vector2(cx, cy); float t = e.T; Waves(wd, Raylib.GetFrameTime(), cx, cy, e.Rain * (1 - depthUnder));
         Mark("start");
         // 1 sky + hills
         S(sky, "top", V(e.Top)); S(sky, "mid", V(e.Mid)); S(sky, "hor", V(e.Hor)); S(sky, "sun", V(e.SunUp ? Col.Lerp(new Col(1, .95f, .8f), e.Sun, .6f) : new Col(.8f, .86f, 1))); S(sky, "size", size); S(sky, "sunp", e.SunScreen); S(sky, "night", e.Night); S(sky, "t", t); S(sky, "cloud", e.Cloud); S(sky, "golden", e.Golden); S(sky, "rainbow", e.Rainbow); S(sky, "aurora", e.Aurora); S(sky, "sunup", e.SunUp ? 1f : 0f); S(sky, "cx", e.CloudX); S(sky, "cam", camX); S(sky, "ecl", e.SunUp ? e.EclipseOff : 9f);
@@ -159,13 +199,10 @@ void main(){ vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y); vec2 wp=floor(p+
         {
             float fx = (fl.x + 1) * 24 - 9, fy = fl.y0 * 24 + 5, fw = 50, fh = fl.y1 * 24 + 10 - fy; if (fx + fw > cx && fx < cx + W && fy < cy + H && fy + fh > cy) { S(fall, "size", size); S(fall, "cam", cam); S(fall, "t", t); S(fall, "rect", new Vector4(fx, fy, fw, fh)); Raylib.BeginShaderMode(fall); Bind(fall, "light", lt.Texture); Raylib.DrawTexturePro(cA.Texture, new Rectangle(0, 0, 1, 1), new Rectangle(fx - cx, fy - cy, fw, fh), Vector2.Zero, 0, Color.White); Raylib.EndShaderMode(); }
         }
-        foreach (var p in wd.Pools)
-        {
-            float x0 = p.X0 * 24 - cx, x1 = (p.X1 + 1) * 24 - cx, y0 = p.Surf - 8 - cy, y1 = (p.Bottom + 1) * 24 - cy; if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) continue;
-            Col sc = p.Shallow, dc = p.Deep;
-            S(water, "size", size); S(water, "cam", cam); S(water, "surf", p.Surf); S(water, "t", t); S(water, "rain", e.Rain * (1 - depthUnder)); S(water, "shallow", V(sc)); S(water, "deep", V(dc)); S(water, "sun", V(e.Sun)); S(water, "hor", V(e.Hor)); S(water, "kind", (int)p.Kind); S(water, "pid", (float)p.Id); for (int i = 0; i < 8; i++) S(water, $"rip[{i}]", Ripples[i]);
-            x0 = MathF.Max(x0, -2); x1 = MathF.Min(x1, W + 2); Raylib.BeginShaderMode(water); Bind(water, "light", lt.Texture); Bind(water, "tiles", tiles); Bind(water, "world", world.Texture); Raylib.DrawTexturePro(cA.Texture, new Rectangle(0, 0, 1, 1), new Rectangle(x0, y0, x1 - x0, y1 - y0), Vector2.Zero, 0, Color.White); Raylib.EndShaderMode();
-        }
+        // one pass for all water: each pixel looks up its tile's fill and colours
+        S(water, "size", size); S(water, "cam", cam); S(water, "t", t); S(water, "rain", e.Rain * (1 - depthUnder));
+        Raylib.BeginShaderMode(water); Bind(water, "light", lt.Texture); Bind(water, "tiles", tiles); Bind(water, "world", world.Texture); Bind(water, "wtex", wtex); Bind(water, "wav", wavTex); Bind(water, "pal", palTex);
+        Raylib.DrawTexturePro(cA.Texture, new Rectangle(0, 0, 1, 1), new Rectangle(0, 0, W, H), Vector2.Zero, 0, Color.White); Raylib.EndShaderMode();
         Raylib.BeginBlendMode(BlendMode.Additive); drawGlow(); Raylib.EndBlendMode(); drawOver(); Raylib.EndTextureMode();
         Mark("water");
         // 6 rays + bloom

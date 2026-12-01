@@ -9,7 +9,7 @@ public sealed class Seg { public int X0, X1; public Biome B; }
 
 /// A world grown from a seed: twenty biomes, caves, lakes, waterfalls and floating islands, bordered by sea.
 /// What the player digs and builds is kept as a list of changes on top of the grown world.
-public sealed class World
+public sealed partial class World
 {
     public const int W = 2400, H = 256, TS = 24, SeaRow = 104, GenVer = 1; public const float SeaY = SeaRow * TS + 6;
     public static World Cur;
@@ -21,7 +21,7 @@ public sealed class World
     public readonly Dictionary<int, byte> Edits = new(); public readonly HashSet<int> GoneProps = new();
     readonly Col[] grassCol = new Col[W];
 
-    public World(int seed, string edits = null, IEnumerable<int> gone = null) { Seed = seed; rng = new Rng(seed); S = (int)(new Rng(seed ^ 0x5bd1e995).Next() % 1000000); Gen(edits, gone); }
+    public World(int seed, string edits = null, IEnumerable<int> gone = null, string water = null) { Seed = seed; rng = new Rng(seed); S = (int)(new Rng(seed ^ 0x5bd1e995).Next() % 1000000); Gen(edits, gone, water); }
 
     // ---------------------------------------------------------------- reading
     public T At(int x, int y) => x < 0 || x >= W ? T.Heartstone : y < 0 ? T.Air : y >= H ? T.Heartstone : Tile[y * W + x];
@@ -29,7 +29,6 @@ public sealed class World
     public byte ClimbAt(int x, int y) => x >= 0 && y >= 0 && x < W && y < H ? Climb[y * W + x] : (byte)0;
     public T WallAt(int x, int y) => x < 0 || x >= W || y < 0 ? T.Air : y >= H ? T.Stone : Wall[y * W + x];
     public bool TurfAt(int x, int y) => x >= 0 && y >= 0 && x < W && y < H && Turf[y * W + x];
-    public Pool PoolAt(float x, float y) { int tx = (int)MathF.Floor(x / TS), ty = (int)MathF.Floor(y / TS); if (tx < 0 || ty < 0 || tx >= W || ty >= H) return null; int id = Wet[ty * W + tx]; if (id == 0) return null; var p = Pools[id - 1]; return y > p.Surf ? p : null; }
     public bool WetTile(int x, int y) => x >= 0 && y >= 0 && x < W && y < H && Wet[y * W + x] != 0;
     public Seg SegAt(float tx) { foreach (var s in Segs) if (tx < s.X1) return s; return Segs[^1]; }
     public Biome BiomeAt(float tx) => SegAt(tx).B;
@@ -48,12 +47,12 @@ public sealed class World
     float N(float x, float y, int s) => M.Noise(x, y, S + s); float F(float x, float y, int o, int s) => M.Fbm(x, y, o, S + s);
 
     // ---------------------------------------------------------------- growing
-    void Gen(string edits, IEnumerable<int> gone)
+    void Gen(string edits, IEnumerable<int> gone, string water)
     {
         Layout(); Heights(); Lakes(); Fill(); Caves(); Islands(); Waters(); CavePools(); Grass(); Spot(); Decorate();
-        Array.Copy(Top, Top0, W); if (gone != null) foreach (int i in gone) if (i >= 0 && i < Props.Count) Drop(Props[i]); LoadEdits(edits);
+        Array.Copy(Top, Top0, W); if (gone != null) foreach (int i in gone) if (i >= 0 && i < Props.Count) Drop(Props[i]); InitWater(); LoadEdits(edits);
         foreach (int i in Enumerable.Range(0, W)) { int y = 0; while (y < H && Tile[y * W + i] == T.Air) y++; Top[i] = y; } for (int x = 0; x < W; x++) Sky[x] = SkyOf(x);
-        LightAll(); for (int i = 0; i < 4000 && flow.Count > 0; i++) FlowStep(999); flow.Clear();
+        LightAll(); if (string.IsNullOrEmpty(water)) { for (int i = 0; i < 4000 && flow.Count > 0; i++) FlowStep(999); SyncFlooded(); } flow.Clear(); LoadWater(water);
     }
     void Layout()
     {
@@ -300,14 +299,13 @@ public sealed class World
     void Note(int i) => Edits[i] = (byte)((byte)Tile[i] | (Turf[i] ? 0x80 : 0));
     public void Set(int x, int y, T t)
     {
-        if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return; int i = y * W + x; Tile[i] = t; Turf[i] = false; if (t != T.Air) { Wet[i] = 0; Climb[i] = 0; } Note(i); int up = y, down = y;
+        if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return; int i = y * W + x; if (t != T.Air) Displace(i); Tile[i] = t; Turf[i] = false; if (t != T.Air) { Wet[i] = 0; Mass[i] = 0; Climb[i] = 0; } Note(i); int up = y, down = y;
         if (t != T.Air) { if (y + 1 < H && Turf[i + W]) { Turf[i + W] = false; Note(i + W); } if (y < Top[x]) Top[x] = y; } else if (y == Top[x]) { int k = y; while (k < H && Tile[k * W + x] == T.Air) k++; Top[x] = k; }
         int os = Sky[x]; Sky[x] = SkyOf(x); up = Math.Min(up, Math.Min(os, Sky[x])); down = Math.Max(down, Math.Min(y + 60, Math.Max(os, Sky[x])));
         if (t == T.Air)
         {
             foreach (var p in RootedAt(x, y).ToList()) { Drop(p); Uprooted?.Invoke(p); } for (int k = y + 1; k < H && Climb[k * W + x] == 2; k++) { if (k == y + 1 || Climb[(k - 1) * W + x] == 0) { Climb[k * W + x] = 0; VineGone?.Invoke(x, k); } }
             for (int f = Falls.Count - 1; f >= 0; f--) { var (fx, fy0, _) = Falls[f]; if (x == fx && y == fy0 + 1) Falls.RemoveAt(f); }
-            foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1) }) { int j = (y + dy) * W + x + dx; if (Wet[j] != 0) { var p = Pools[Wet[j] - 1]; if (y >= p.Row) { Flow(x, y, p); break; } } }
         }
         else foreach (var p in RootedAt(x, y + 1).Where(p => p.Kind != 1 && p.Kind != 7).ToList()) { Drop(p); Uprooted?.Invoke(p); }
         if (t != T.Air) foreach (var p in Props.Count > 0 ? RootedAt(x, y - 1).Where(q => q.Kind == 7).ToList() : []) { Drop(p); Uprooted?.Invoke(p); }
@@ -320,9 +318,9 @@ public sealed class World
     {
         for (int k = 0; k < n && flow.Count > 0; k++) { var (x, y, p) = flow.Dequeue(); if (x < 2 || x >= W - 2 || y >= H - 2 || Tile[y * W + x] != T.Air || Wet[y * W + x] != 0 || p.Flooded > 1600) continue; Put(p, x, y); p.Flooded++; Climb[y * W + x] = 0; LightChanged?.Invoke(x, y, x, y); Flow(x, y + 1, p); Flow(x - 1, y, p); Flow(x + 1, y, p); Flow(x, y - 1, p); }
     }
-    public void Tick(float dt, float px)
+    public void Tick(float dt, float px, float py)
     {
-        flowT -= dt; if (flowT <= 0) { flowT = .07f; FlowStep(1 + flow.Count / 3); }
+        FlowWater(dt, px, py);
         // grass slowly creeps onto bare earth beside it
         turfT -= dt; if (turfT <= 0) { turfT = .25f; int x = (int)(px / TS) + rng.I(-34, 35); if (x > 2 && x < W - 2) { int y = Top[x]; for (int k = 0; k < 4 && y < H - 2; k++, y++) { int i = y * W + x; if (!Blocks.Grows(Tile[i]) || Turf[i] || Tile[i - W] != T.Air || Wet[i - W] != 0 || Light[i - W] < .6f || !rng.P(.35f)) continue; bool near = false; for (int dy = -1; dy <= 1 && !near; dy++) near = Turf[i - 1 + dy * W] || Turf[i + 1 + dy * W]; if (!near) continue; Turf[i] = true; Note(i); TileChanged?.Invoke(x, y); break; } } }
     }
